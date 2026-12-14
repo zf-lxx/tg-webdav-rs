@@ -47,7 +47,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    info!("tg-webdav-rs starting \u2014 multi-account + virtual FS + Range streaming");
+    info!("tg-webdav-rs starting - multi-account + virtual FS + Range streaming");
 
     // Load accounts
     let accounts = if std::path::Path::new(&args.config).exists() {
