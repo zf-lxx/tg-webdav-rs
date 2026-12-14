@@ -7,15 +7,17 @@
 //! - Official client optimizations
 
 use anyhow::Result;
-use tdlib_rs::client::Client;
+// use tdlib_rs::client::Client;
 
+#[derive(Clone)]
 pub struct TelegramClient {
     // client: Client,
 }
 
 impl TelegramClient {
     pub async fn new(_api_id: i32, _api_hash: &str, _db_dir: &str) -> Result<Self> {
-        // TODO: Initialize TDLib client with parameters
+        // TODO: Initialize TDLib client with parameters, auth flow, media DC prefs
+        tracing::info!("TDLib client stub initialized (replace with real tdlib-rs client)");
         Ok(Self {})
     }
 
@@ -27,7 +29,7 @@ impl TelegramClient {
         _offset: u64,
         _limit: u64,
     ) -> Result<Vec<u8>> {
-        // TODO: Implement with TDLib downloadFile + priority
+        // TODO: Implement with TDLib downloadFile + priority + parallel
         Ok(vec![])
     }
 }
