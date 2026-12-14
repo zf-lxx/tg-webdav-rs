@@ -7,10 +7,14 @@ description = "High-performance Telegram virtual drive with WebDAV"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/zf-lxx/tg-webdav-rs"
 
+[features]
+default = []
+tdlib = ["dep:tdlib-rs"]
+
 [dependencies]
 tokio = { version = "1.40", features = ["full"] }
 dav-server = "0.11"
-# tdlib-rs = { version = "1.4", optional = true }  # Enable for real TDLib (needs ~4GB+ RAM to compile)
+tdlib-rs = { version = "1.4", optional = true, features = ["download-tdlib"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "0.8"
@@ -29,6 +33,7 @@ hyper-util = { version = "0.1", features = ["full"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
 lru = "0.12"
+tokio-util = { version = "0.7", features = ["io"] }
 
 [profile.release]
 lto = true
