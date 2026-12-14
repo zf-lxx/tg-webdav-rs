@@ -6,6 +6,7 @@ use tracing_subscriber::FmtSubscriber;
 
 mod cache;
 mod config;
+mod scanner;
 mod store;
 mod telegram;
 mod vfs;
@@ -37,6 +38,10 @@ struct Args {
     /// Log level
     #[arg(long, default_value = "info", env = "RUST_LOG")]
     log_level: String,
+
+    /// Force re-seed metadata
+    #[arg(long)]
+    seed: bool,
 }
 
 #[tokio::main]
@@ -50,7 +55,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    info!("tg-webdav-rs starting - multi-account + filters + store + cache");
+    info!("tg-webdav-rs starting - multi-account + filters + store + cache + scanner");
 
     let cfg = if std::path::Path::new(&args.config).exists() {
         let c = config::Config::load(std::path::Path::new(&args.config))?;
@@ -82,6 +87,14 @@ async fn main() -> Result<()> {
     } else {
         None
     };
+
+    if let Some(ref s) = store {
+        if args.seed {
+            // clear logic could be added later
+        }
+        scanner::scan_and_seed(s, &manager.names()).await?;
+    }
+
     let range_cache = Arc::new(cache::RangeCache::new(cfg.cache_size.unwrap_or(128)));
 
     let vfs = vfs::VirtualFs::new(manager.names(), store);
