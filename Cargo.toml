@@ -5,22 +5,29 @@ edition = "2021"
 authors = ["zf-lxx"]
 description = "High-performance Telegram virtual drive with WebDAV"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/zf-lxx/tg-webdav-rs"
 
 [dependencies]
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1.40", features = ["full"] }
 dav-server = "0.11"
 tdlib-rs = "1.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-anyhow = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
 tracing = "0.1"
-tracing-subscriber = "0.3"
-clap = { version = "4", features = ["derive"] }
-bytes = "1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+bytes = "1.7"
 futures = "0.3"
 async-trait = "0.1"
-
-# Performance / streaming
 tokio-util = "0.7"
-http = "1"
+http = "1.1"
 http-body-util = "0.1"
+hyper = { version = "1.5", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true
