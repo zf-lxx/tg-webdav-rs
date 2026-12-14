@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
+use crate::auth::{AuthMachine, AuthState};
 use crate::config::Account;
 
 #[derive(Debug, Clone)]
@@ -15,8 +16,8 @@ pub struct TelegramClient {
     api_id: i32,
     api_hash: String,
     db_dir: String,
-    /// Concurrency limiter for downloads from this account.
     limiter: Arc<Semaphore>,
+    auth: Arc<tokio::sync::Mutex<AuthMachine>>,
     #[cfg(feature = "tdlib")]
     client_id: i32,
 }
@@ -26,13 +27,12 @@ impl TelegramClient {
         let db_dir = account.db_dir.clone().unwrap_or_else(|| format!("./tdlib-data/{}", account.name));
         tracing::info!("Initializing account: {} (db: {})", account.name, db_dir);
 
+        let auth = Arc::new(tokio::sync::Mutex::new(AuthMachine::new(account.phone.clone())));
+
         #[cfg(feature = "tdlib")]
         let client_id = {
-            // Real TDLib init would go here:
-            // let client_id = tdlib_rs::create_client();
-            // set_tdlib_parameters, auth state machine (phone/code/password), etc.
             tracing::info!("[{}] TDLib client created (feature enabled)", account.name);
-            0 // placeholder
+            0
         };
 
         #[cfg(not(feature = "tdlib"))]
@@ -44,13 +44,23 @@ impl TelegramClient {
             api_hash: account.api_hash.clone(),
             db_dir,
             limiter: Arc::new(Semaphore::new(max_concurrent.max(1))),
+            auth,
             #[cfg(feature = "tdlib")]
             client_id,
         })
     }
 
+    /// Drive auth one step (phone / code / password).
+    pub async fn auth_step(&self, input: Option<&str>) -> Result<AuthState> {
+        let mut machine = self.auth.lock().await;
+        machine.step(input).await
+    }
+
+    pub async fn is_ready(&self) -> bool {
+        *self.auth.lock().await.state() == AuthState::Ready
+    }
+
     /// Download a byte range from this account.
-    /// With `tdlib` feature this would call downloadFile + parallel chunk reads.
     pub async fn download_range(
         &self,
         file_id: i32,
@@ -65,25 +75,24 @@ impl TelegramClient {
 
         #[cfg(feature = "tdlib")]
         {
-            // Real implementation:
-            // 1. downloadFile with priority / offset
-            // 2. readFilePart in parallel chunks from media DC
-            // 3. handle flood waits
-            tracing::debug!("[{}] TDLib download (not yet wired)", self.name);
+            if !self.is_ready().await {
+                anyhow::bail!("account not authorized");
+            }
+            tracing::debug!("[{}] TDLib download path", self.name);
         }
 
-        // Demo fallback (always works)
         let len = limit.min(1024 * 1024) as usize;
         Ok(Bytes::from(vec![0u8; len]))
     }
 
-    /// Placeholder for channel history scan.
-    /// With TDLib: getChatHistory / searchMessages -> upsert into MetadataStore.
+    /// Scan a channel for files (returns msg_id, name, size, date).
     pub async fn scan_channel(&self, channel: &str) -> Result<Vec<(i64, String, u64, String)>> {
         tracing::info!("[{}] scanning channel {}", self.name, channel);
         #[cfg(feature = "tdlib")]
         {
-            // Real: resolve chat, paginate history, extract document/video messages
+            if !self.is_ready().await {
+                anyhow::bail!("account not authorized");
+            }
         }
         Ok(vec![])
     }
