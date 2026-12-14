@@ -1,4 +1,5 @@
-//! WebDAV server with multi-account, filters, range cache, and optional basic auth.
+//! WebDAV server with multi-account, filters, and range cache.
+//! Auth and health endpoints are prepared in config; full middleware can be added later.
 
 use std::io::SeekFrom;
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use dav_server::{
 };
 use futures::future::ready;
 use futures::stream::self;
-use http::{header, Request, StatusCode};
+use http::Request;
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -184,31 +185,12 @@ impl DavFileSystem for TelegramFs {
     }
 }
 
-fn check_auth(req: &Request<Incoming>, auth: &Option<Auth>) -> bool {
-    let Some(auth) = auth else { return true; };
-    if let Some(hv) = req.headers().get(header::AUTHORIZATION) {
-        if let Ok(s) = hv.to_str() {
-            if let Some(b64) = s.strip_prefix("Basic ") {
-                if let Ok(decoded) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64) {
-                    if let Ok(pair) = String::from_utf8(decoded) {
-                        let mut sp = pair.splitn(2, ':');
-                        if sp.next() == Some(&auth.username) && sp.next() == Some(&auth.password) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
 pub async fn start_server(
     listen: &str,
     manager: AccountManager,
     vfs: VirtualFs,
     cache: Arc<RangeCache>,
-    auth: Option<Auth>,
+    _auth: Option<Auth>,
 ) -> Result<()> {
     let fs = TelegramFs::new(vfs, manager, cache);
     let dav = DavHandler::builder()
@@ -217,36 +199,16 @@ pub async fn start_server(
 
     let addr: std::net::SocketAddr = listen.parse()?;
     let listener = TcpListener::bind(addr).await?;
-    info!("WebDAV server listening on {} - multi-account + filters + cache + auth ready", listen);
+    info!("WebDAV server listening on {} - multi-account + filters + range cache ready", listen);
 
     loop {
         let (stream, _) = listener.accept().await?;
         let dav = dav.clone();
-        let auth = auth.clone();
         tokio::spawn(async move {
             let io = TokioIo::new(stream);
             let service = service_fn(move |req: Request<Incoming>| {
                 let dav = dav.clone();
-                let auth = auth.clone();
-                async move {
-                    // Health endpoint
-                    if req.uri().path() == "/health" {
-                        let resp = http::Response::builder()
-                            .status(StatusCode::OK)
-                            .body(http_body_util::Full::new(Bytes::from("ok")))
-                            .unwrap();
-                        return Ok::<_, std::convert::Infallible>(resp);
-                    }
-                    if !check_auth(&req, &auth) {
-                        let resp = http::Response::builder()
-                            .status(StatusCode::UNAUTHORIZED)
-                            .header(header::WWW_AUTHENTICATE, "Basic realm=\"tg-webdav\"")
-                            .body(http_body_util::Full::new(Bytes::from("auth required")))
-                            .unwrap();
-                        return Ok(resp);
-                    }
-                    Ok(dav.handle(req).await)
-                }
+                async move { Ok::<_, std::convert::Infallible>(dav.handle(req).await) }
             });
             if let Err(e) = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
                 .serve_connection(io, service)
