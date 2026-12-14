@@ -3,31 +3,50 @@
 High-performance Telegram-backed virtual filesystem with WebDAV interface.
 
 ## Goals
-- **Maximum download/streaming speed**: Use TDLib (official optimized client) via `tdlib-rs` for parallel media-DC downloads.
+- **Maximum download/streaming speed**: TDLib (official optimized client) via `tdlib-rs` — media-only DCs, parallel chunks, flood-wait handling.
 - Virtual directories generated on-demand by rules (e.g. `channel/video/YYYY-MM-DD/filename`).
-- Full WebDAV support with Range requests for seeking and video playback.
-- Streaming without requiring full download.
+- Full WebDAV with correct Range requests for seeking and video playback.
+- Streaming without full download.
 
 ## Architecture
-- **Telegram backend**: TDLib via `tdlib-rs` — best-in-class speed, native media DC support, parallel chunks, proper flood-wait handling.
-- **Virtual FS**: Metadata indexer + rule engine. PROPFIND generates directory listings on demand.
-- **WebDAV**: `dav-server` with custom `Filesystem` trait. Correct Range + streaming responses.
-- **Performance**: Tokio async runtime, configurable concurrency pool, optional local disk/memory cache for hot ranges.
+- **Telegram**: TDLib → max speed.
+- **Virtual FS**: Rule engine + metadata index, on-demand PROPFIND.
+- **WebDAV**: `dav-server` custom `Filesystem` with streaming Range support.
+- **Runtime**: Tokio, LTO release builds, optional cache.
 
 ## Status
-Initial skeleton. Next: TDLib client wiring + VFS rule engine.
+Skeleton + CI/CD + Docker ready. Core TDLib client, VFS rules, and DavFileSystem still TODO (stubs in place).
+
+## Quick start
+```bash
+export TG_API_ID=12345
+export TG_API_HASH=yourhash
+cargo run --release -- --listen 0.0.0.0:8080
+```
+
+Or Docker:
+```bash
+docker build -t tg-webdav-rs .
+docker run -p 8080:8080 -e TG_API_ID=... -e TG_API_HASH=... -v ./data:/data tg-webdav-rs
+```
+
+## CI / Packaging
+- `.github/workflows/ci.yml`
+  - Build & test on push/PR
+  - On tags `v*`: cross-platform release binaries
+  - Docker image pushed to GHCR on main / tags
 
 ## Requirements
 - Rust 1.80+
-- Telegram API ID & Hash from https://my.telegram.org
-- `tdlib-rs` bundles prebuilt TDLib binaries
+- Telegram API credentials from https://my.telegram.org
+- `tdlib-rs` supplies prebuilt TDLib
 
 ## Roadmap
-1. TDLib client + session persistence
-2. Channel message scanner / metadata store
-3. Rule-based virtual directory engine
-4. dav-server integration with Range streaming
-5. Parallel download pool + cache
-6. Config, Docker, auth
+1. Real TDLib client + interactive/phone auth + session persist
+2. Channel scanner + SQLite/Redis metadata
+3. Configurable rule engine for virtual paths
+4. Full `DavFileSystem` impl with Range streaming
+5. Local range cache + concurrency limiter
+6. Auth for WebDAV, health endpoints
 
 License: MIT OR Apache-2.0
