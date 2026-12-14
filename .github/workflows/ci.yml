@@ -28,10 +28,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build with tdlib feature
         run: cargo build --release --features tdlib
+      - name: Collect libtdjson
+        run: |
+          find target -name 'libtdjson.so*' -exec cp -a {} . \;
+          ls -la libtdjson.so* || true
       - uses: actions/upload-artifact@v4
         with:
           name: tg-webdav-rs-tdlib-linux-x64
-          path: target/release/tg-webdav-rs
+          path: |
+            target/release/tg-webdav-rs
+            libtdjson.so*
           retention-days: 7
 
   release:
