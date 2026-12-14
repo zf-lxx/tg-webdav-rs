@@ -33,7 +33,6 @@ hyper-util = { version = "0.1", features = ["full"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
 lru = "0.12"
-tokio-util = { version = "0.7", features = ["io"] }
 
 [profile.release]
 lto = true
