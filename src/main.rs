@@ -1,16 +1,17 @@
 use anyhow::Result;
 use clap::Parser;
-use tracing::info;
+use tracing::{info, Level};
+use tracing_subscriber::FmtSubscriber;
 
 mod telegram;
 mod vfs;
 mod webdav;
 
 #[derive(Parser, Debug)]
-#[command(name = "tg-webdav-rs", about = "High-performance Telegram WebDAV server")]
+#[command(name = "tg-webdav-rs", about = "High-performance Telegram WebDAV server (TDLib + Range streaming)")]
 struct Args {
     /// Listen address for WebDAV
-    #[arg(long, default_value = "0.0.0.0:8080")]
+    #[arg(long, default_value = "0.0.0.0:8080", env = "LISTEN")]
     listen: String,
 
     /// Telegram API ID
@@ -21,22 +22,33 @@ struct Args {
     #[arg(long, env = "TG_API_HASH")]
     api_hash: String,
 
-    /// Database directory for TDLib
-    #[arg(long, default_value = "./tdlib-data")]
+    /// TDLib database directory
+    #[arg(long, default_value = "./tdlib-data", env = "TDLIB_DB")]
     db_dir: String,
+
+    /// Log level
+    #[arg(long, default_value = "info", env = "RUST_LOG")]
+    log_level: String,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt::init();
     let args = Args::parse();
 
-    info!("Starting tg-webdav-rs on {} (performance mode: TDLib + parallel)", args.listen);
+    let level = args.log_level.parse::<Level>().unwrap_or(Level::INFO);
+    let subscriber = FmtSubscriber::builder()
+        .with_max_level(level)
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .finish();
+    tracing::subscriber::set_global_default(subscriber)?;
 
-    // TODO: Initialize TDLib client
-    // TODO: Build virtual FS from rules
-    // TODO: Start dav-server with custom filesystem
+    info!("tg-webdav-rs starting — performance mode: TDLib media-DC + parallel + Range");
+    info!("Listen: {} | DB: {}", args.listen, args.db_dir);
 
-    info!("Skeleton ready. Implement telegram/vfs/webdav modules next.");
+    let tg = telegram::TelegramClient::new(args.api_id, &args.api_hash, &args.db_dir).await?;
+    let vfs = vfs::VirtualFs::new();
+
+    webdav::start_server(&args.listen, tg, vfs).await?;
+
     Ok(())
 }
