@@ -7,6 +7,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_tdlib:
+        description: "Build with TDLib (may OOM on free runners)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 jobs:
   build:
@@ -18,9 +27,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo test --release || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tg-webdav-rs-linux-x64
+          path: target/release/tg-webdav-rs
+          retention-days: 14
 
   tdlib-build:
     name: Build with TDLib
+    if: github.event.inputs.build_tdlib == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
