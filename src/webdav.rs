@@ -1,7 +1,8 @@
 //! WebDAV server with custom filesystem over Telegram virtual FS.
-//! Supports Range requests for video seeking/playback.
+//! Supports multi-account + Range requests for video seeking/playback.
 
 use std::io::SeekFrom;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::Result;
@@ -23,18 +24,18 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::net::TcpListener;
 use tracing::info;
 
-use crate::telegram::TelegramClient;
+use crate::telegram::{AccountManager, TelegramClient};
 use crate::vfs::VirtualFs;
 
 #[derive(Clone)]
 pub struct TelegramFs {
     vfs: VirtualFs,
-    tg: TelegramClient,
+    manager: AccountManager,
 }
 
 impl TelegramFs {
-    pub fn new(vfs: VirtualFs, tg: TelegramClient) -> Self {
-        Self { vfs, tg }
+    pub fn new(vfs: VirtualFs, manager: AccountManager) -> Self {
+        Self { vfs, manager }
     }
 }
 
@@ -61,7 +62,7 @@ struct TelegramFile {
     file_id: i32,
     size: u64,
     pos: u64,
-    tg: TelegramClient,
+    client: Arc<TelegramClient>,
 }
 
 impl DavFile for TelegramFile {
@@ -71,13 +72,13 @@ impl DavFile for TelegramFile {
     }
 
     fn read_bytes(&mut self, count: usize) -> FsFuture<'_, Bytes> {
-        let tg = self.tg.clone();
+        let client = self.client.clone();
         let file_id = self.file_id;
         let offset = self.pos;
         let limit = count as u64;
         self.pos += limit;
         Box::pin(async move {
-            tg.download_range(file_id, offset, limit).await
+            client.download_range(file_id, offset, limit).await
                 .map_err(|_| FsError::GeneralFailure)
         })
     }
@@ -121,16 +122,19 @@ impl DavDirEntry for TelegramDirEntry {
 impl DavFileSystem for TelegramFs {
     fn open<'a>(&'a self, path: &'a DavPath, _options: OpenOptions) -> FsFuture<'a, Box<dyn DavFile>> {
         let vfs = self.vfs.clone();
-        let tg = self.tg.clone();
+        let manager = self.manager.clone();
         let path_str = path.as_rel_ospath().to_string_lossy().to_string();
         Box::pin(async move {
             match vfs.resolve(std::path::Path::new(&path_str)).await {
-                Ok(Some((false, size, Some(file_id)))) => {
+                Ok(Some((false, size, Some((account, file_id))))) => {
+                    let client = manager.get(&account)
+                        .or_else(|| manager.default())
+                        .ok_or(FsError::GeneralFailure)?;
                     let file = TelegramFile {
                         file_id,
                         size,
                         pos: 0,
-                        tg,
+                        client,
                     };
                     Ok(Box::new(file) as Box<dyn DavFile>)
                 }
@@ -166,15 +170,15 @@ impl DavFileSystem for TelegramFs {
     }
 }
 
-pub async fn start_server(listen: &str, tg: TelegramClient, vfs: VirtualFs) -> Result<()> {
-    let fs = TelegramFs::new(vfs, tg);
+pub async fn start_server(listen: &str, manager: AccountManager, vfs: VirtualFs) -> Result<()> {
+    let fs = TelegramFs::new(vfs, manager);
     let dav = DavHandler::builder()
         .filesystem(Box::new(fs))
         .build_handler();
 
     let addr: std::net::SocketAddr = listen.parse()?;
     let listener = TcpListener::bind(addr).await?;
-    info!("WebDAV server listening on {} \u2014 virtual dirs + Range streaming ready", listen);
+    info!("WebDAV server listening on {} \u2014 multi-account + virtual dirs + Range ready", listen);
 
     loop {
         let (stream, _) = listener.accept().await?;
