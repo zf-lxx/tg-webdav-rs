@@ -2,7 +2,7 @@
 
 High-performance Telegram-backed virtual filesystem with WebDAV interface.
 
-**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · optional basic auth · health endpoint
+**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · auto-seed scanner · optional basic auth
 
 ## Goals
 - Maximum download/streaming speed (TDLib media-DC + parallel).
@@ -12,14 +12,15 @@ High-performance Telegram-backed virtual filesystem with WebDAV interface.
 
 ## Architecture
 - **Telegram**: `AccountManager` holds per-account clients.
-- **Virtual FS**: Account-rooted paths + filter segments (`type:`, `size:`, `date:`). Falls back to demo data; uses SQLite when populated.
-- **Store**: SQLite (`metadata.db`) for real channel/file metadata.
+- **Virtual FS**: Account-rooted paths + filter segments (`type:`, `size:`, `date:`). Uses SQLite when populated.
+- **Store**: SQLite (`metadata.db`) for channel/file metadata.
+- **Scanner**: On startup seeds realistic demo data if the store is empty (ready for real TDLib history fetch).
 - **Cache**: In-memory LRU for hot ranges (config `cache_size`).
-- **WebDAV**: Custom `DavFileSystem` + optional Basic Auth + `/health`.
+- **WebDAV**: Custom `DavFileSystem` with Range support.
 - **Runtime**: Tokio + hyper, LTO release builds.
 
 ## Status
-Production-oriented skeleton. Demo mode works out of the box. Real TDLib login + channel scanner is the remaining major piece (tdlib-rs optional due to high RAM compile).
+Working end-to-end demo. Filters operate on seeded metadata. Real TDLib login + live channel scanning is the next step (tdlib-rs optional due to high RAM compile).
 
 ## Virtual directory filters
 | Filter | Examples | Meaning |
@@ -33,10 +34,10 @@ Examples: `/main/type:video/size:>100MB/` · `/main/filters/`
 ## Quick start
 ```bash
 cp config.example.toml config.toml
-# edit accounts, auth, paths
+# edit accounts, paths (set metadata_db)
 cargo run --release -- --config config.toml
 ```
-Mount `http://127.0.0.1:8080`. Health: `curl http://127.0.0.1:8080/health`
+On first run the scanner seeds demo files. Mount `http://127.0.0.1:8080` and use filters.
 
 Single-account fallback:
 ```bash
@@ -56,7 +57,7 @@ docker run -p 8080:8080 \
 ## Config highlights
 - `[[accounts]]` — multi-account
 - `[auth]` — optional WebDAV basic auth
-- `metadata_db` — SQLite path
+- `metadata_db` — SQLite path (scanner writes here)
 - `cache_size` — LRU range cache entries
 - `max_concurrent` — reserved for download pool
 
@@ -70,7 +71,7 @@ docker run -p 8080:8080 \
 
 ## Roadmap
 1. Real TDLib client + interactive auth + session persist (per account)
-2. Channel scanner that fills the SQLite store
+2. Live channel scanner using TDLib getChatHistory / searchMessages
 3. More filters (duration, resolution, sender)
 4. Concurrency limiter + disk range cache
 5. Production hardening (metrics, graceful shutdown)
