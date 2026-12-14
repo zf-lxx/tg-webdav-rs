@@ -14,6 +14,7 @@ struct CacheKey {
     limit: u64,
 }
 
+#[derive(Debug)]
 pub struct RangeCache {
     inner: Mutex<LruCache<CacheKey, Bytes>>,
 }
