@@ -1,17 +1,198 @@
-//! WebDAV server using dav-server with custom filesystem.
-//! Critical for playback: proper HTTP Range request support and streaming.
+//! WebDAV server with custom filesystem over Telegram virtual FS.
+//! Supports Range requests for video seeking/playback.
+
+use std::io::SeekFrom;
+use std::time::SystemTime;
 
 use anyhow::Result;
+use bytes::Bytes;
+use dav_server::{
+    davpath::DavPath,
+    fs::{
+        DavDirEntry, DavFile, DavFileSystem, DavMetaData, FsError, FsFuture, FsResult, FsStream,
+        OpenOptions, ReadDirMeta,
+    },
+    DavHandler,
+};
+use futures::future::ready;
+use futures::stream::self;
+use http::Request;
+use hyper::body::Incoming;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use tokio::net::TcpListener;
+use tracing::info;
+
 use crate::telegram::TelegramClient;
 use crate::vfs::VirtualFs;
 
-pub async fn start_server(listen: &str, _tg: TelegramClient, _vfs: VirtualFs) -> Result<()> {
-    // TODO: Implement dav_server::fs::DavFileSystem trait for TelegramFs
-    // that maps paths via VirtualFs and streams ranges via TelegramClient::download_range
+#[derive(Clone)]
+pub struct TelegramFs {
+    vfs: VirtualFs,
+    tg: TelegramClient,
+}
 
-    tracing::info!("WebDAV server stub ready on {} (Range + streaming ready for impl)", listen);
+impl TelegramFs {
+    pub fn new(vfs: VirtualFs, tg: TelegramClient) -> Self {
+        Self { vfs, tg }
+    }
+}
 
-    // Placeholder: keep process alive
-    tokio::signal::ctrl_c().await?;
-    Ok(())
+#[derive(Debug, Clone)]
+struct TelegramMeta {
+    is_dir: bool,
+    len: u64,
+}
+
+impl DavMetaData for TelegramMeta {
+    fn len(&self) -> u64 { self.len }
+    fn modified(&self) -> FsResult<SystemTime> { Ok(SystemTime::now()) }
+    fn is_dir(&self) -> bool { self.is_dir }
+    fn is_file(&self) -> bool { !self.is_dir }
+    fn is_symlink(&self) -> bool { false }
+    fn executable(&self) -> FsResult<bool> { Ok(false) }
+    fn created(&self) -> FsResult<SystemTime> { Ok(SystemTime::now()) }
+    fn accessed(&self) -> FsResult<SystemTime> { Ok(SystemTime::now()) }
+    fn status_changed(&self) -> FsResult<SystemTime> { Ok(SystemTime::now()) }
+}
+
+#[derive(Debug)]
+struct TelegramFile {
+    file_id: i32,
+    size: u64,
+    pos: u64,
+    tg: TelegramClient,
+}
+
+impl DavFile for TelegramFile {
+    fn metadata(&mut self) -> FsFuture<'_, Box<dyn DavMetaData>> {
+        let meta = TelegramMeta { is_dir: false, len: self.size };
+        Box::pin(ready(Ok(Box::new(meta) as Box<dyn DavMetaData>)))
+    }
+
+    fn read_bytes(&mut self, count: usize) -> FsFuture<'_, Bytes> {
+        let tg = self.tg.clone();
+        let file_id = self.file_id;
+        let offset = self.pos;
+        let limit = count as u64;
+        self.pos += limit;
+        Box::pin(async move {
+            tg.download_range(file_id, offset, limit).await
+                .map_err(|_| FsError::GeneralFailure)
+        })
+    }
+
+    fn seek(&mut self, pos: SeekFrom) -> FsFuture<'_, u64> {
+        match pos {
+            SeekFrom::Start(p) => self.pos = p,
+            SeekFrom::Current(p) => self.pos = (self.pos as i64 + p) as u64,
+            SeekFrom::End(p) => self.pos = (self.size as i64 + p) as u64,
+        }
+        let p = self.pos;
+        Box::pin(ready(Ok(p)))
+    }
+
+    fn write_buf(&mut self, _buf: Box<dyn bytes::Buf + Send>) -> FsFuture<'_, ()> {
+        Box::pin(ready(Err(FsError::NotImplemented)))
+    }
+    fn write_bytes(&mut self, _buf: Bytes) -> FsFuture<'_, ()> {
+        Box::pin(ready(Err(FsError::NotImplemented)))
+    }
+    fn flush(&mut self) -> FsFuture<'_, ()> {
+        Box::pin(ready(Ok(())))
+    }
+}
+
+#[derive(Debug)]
+struct TelegramDirEntry {
+    name: String,
+    is_dir: bool,
+    size: u64,
+}
+
+impl DavDirEntry for TelegramDirEntry {
+    fn name(&self) -> Vec<u8> { self.name.as_bytes().to_vec() }
+    fn metadata(&self) -> FsFuture<'_, Box<dyn DavMetaData>> {
+        let meta = TelegramMeta { is_dir: self.is_dir, len: self.size };
+        Box::pin(ready(Ok(Box::new(meta) as Box<dyn DavMetaData>)))
+    }
+}
+
+impl DavFileSystem for TelegramFs {
+    fn open<'a>(&'a self, path: &'a DavPath, _options: OpenOptions) -> FsFuture<'a, Box<dyn DavFile>> {
+        let vfs = self.vfs.clone();
+        let tg = self.tg.clone();
+        let path_str = path.as_rel_ospath().to_string_lossy().to_string();
+        Box::pin(async move {
+            match vfs.resolve(std::path::Path::new(&path_str)).await {
+                Ok(Some((false, size, Some(file_id)))) => {
+                    let file = TelegramFile {
+                        file_id,
+                        size,
+                        pos: 0,
+                        tg,
+                    };
+                    Ok(Box::new(file) as Box<dyn DavFile>)
+                }
+                _ => Err(FsError::NotFound),
+            }
+        })
+    }
+
+    fn read_dir<'a>(&'a self, path: &'a DavPath, _meta: ReadDirMeta) -> FsFuture<'a, FsStream<Box<dyn DavDirEntry>>> {
+        let vfs = self.vfs.clone();
+        let path_str = path.as_rel_ospath().to_string_lossy().to_string();
+        Box::pin(async move {
+            let entries = vfs.list(std::path::Path::new(&path_str)).await
+                .map_err(|_| FsError::GeneralFailure)?;
+            let stream = stream::iter(entries.into_iter().map(|(name, is_dir, size)| {
+                Ok(Box::new(TelegramDirEntry { name, is_dir, size }) as Box<dyn DavDirEntry>)
+            }));
+            Ok(Box::pin(stream) as FsStream<Box<dyn DavDirEntry>>)
+        })
+    }
+
+    fn metadata<'a>(&'a self, path: &'a DavPath) -> FsFuture<'a, Box<dyn DavMetaData>> {
+        let vfs = self.vfs.clone();
+        let path_str = path.as_rel_ospath().to_string_lossy().to_string();
+        Box::pin(async move {
+            match vfs.resolve(std::path::Path::new(&path_str)).await {
+                Ok(Some((is_dir, size, _))) => {
+                    Ok(Box::new(TelegramMeta { is_dir, len: size }) as Box<dyn DavMetaData>)
+                }
+                _ => Err(FsError::NotFound),
+            }
+        })
+    }
+}
+
+pub async fn start_server(listen: &str, tg: TelegramClient, vfs: VirtualFs) -> Result<()> {
+    let fs = TelegramFs::new(vfs, tg);
+    let dav = DavHandler::builder()
+        .filesystem(Box::new(fs))
+        .build_handler();
+
+    let addr: std::net::SocketAddr = listen.parse()?;
+    let listener = TcpListener::bind(addr).await?;
+    info!("WebDAV server listening on {} \u2014 virtual dirs + Range streaming ready", listen);
+
+    loop {
+        let (stream, _) = listener.accept().await?;
+        let dav = dav.clone();
+        tokio::spawn(async move {
+            let io = TokioIo::new(stream);
+            let service = service_fn(move |req: Request<Incoming>| {
+                let dav = dav.clone();
+                async move {
+                    Ok::<_, std::convert::Infallible>(dav.handle(req).await)
+                }
+            });
+            if let Err(e) = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
+                .serve_connection(io, service)
+                .await
+            {
+                tracing::error!("connection error: {:?}", e);
+            }
+        });
+    }
 }
