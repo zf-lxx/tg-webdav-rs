@@ -14,9 +14,23 @@ pub struct Account {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Auth {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub listen: Option<String>,
     pub accounts: Vec<Account>,
+    /// Optional basic auth for WebDAV
+    pub auth: Option<Auth>,
+    /// SQLite metadata path
+    pub metadata_db: Option<String>,
+    /// In-memory range cache capacity (entries)
+    pub cache_size: Option<usize>,
+    /// Max concurrent downloads per account
+    pub max_concurrent: Option<usize>,
 }
 
 impl Config {
@@ -28,6 +42,13 @@ impl Config {
     pub fn example() -> String {
         r#"# tg-webdav-rs config example
 listen = "0.0.0.0:8080"
+metadata_db = "./metadata.db"
+cache_size = 256
+max_concurrent = 8
+
+[auth]
+username = "admin"
+password = "change-me"
 
 [[accounts]]
 name = "main"
