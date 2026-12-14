@@ -4,6 +4,7 @@ use std::sync::Arc;
 use tracing::{info, Level};
 use tracing_subscriber::FmtSubscriber;
 
+mod auth;
 mod cache;
 mod config;
 mod scanner;
@@ -55,7 +56,7 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    info!("tg-webdav-rs starting - multi-account + filters + store + cache + scanner");
+    info!("tg-webdav-rs starting - multi-account + filters + store + cache + scanner + auth");
 
     let cfg = if std::path::Path::new(&args.config).exists() {
         let c = config::Config::load(std::path::Path::new(&args.config))?;
