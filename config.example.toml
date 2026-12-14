@@ -2,6 +2,13 @@
 # Copy to config.toml and fill in your values.
 
 listen = "0.0.0.0:8080"
+metadata_db = "./metadata.db"
+cache_size = 256
+max_concurrent = 8
+
+[auth]
+username = "admin"
+password = "change-me"
 
 [[accounts]]
 name = "main"
