@@ -10,12 +10,16 @@ use tokio::sync::Semaphore;
 use crate::auth::{AuthMachine, AuthState};
 use crate::config::Account;
 
+#[cfg(feature = "tdlib")]
+use tdlib_rs::{enums, functions, types};
+
 #[derive(Debug, Clone)]
 pub struct TelegramClient {
     pub name: String,
     api_id: i32,
     api_hash: String,
     db_dir: String,
+    phone: Option<String>,
     limiter: Arc<Semaphore>,
     auth: Arc<tokio::sync::Mutex<AuthMachine>>,
     #[cfg(feature = "tdlib")]
@@ -31,29 +35,90 @@ impl TelegramClient {
 
         #[cfg(feature = "tdlib")]
         let client_id = {
-            tracing::info!("[{}] TDLib client created (feature enabled)", account.name);
-            0
+            let id = tdlib_rs::create_client();
+            tracing::info!("[{}] TDLib client_id={}", account.name, id);
+            id
         };
 
         #[cfg(not(feature = "tdlib"))]
         tracing::info!("[{}] Running in demo mode (enable `tdlib` feature for real downloads)", account.name);
 
-        Ok(Self {
+        let client = Self {
             name: account.name.clone(),
             api_id: account.api_id,
             api_hash: account.api_hash.clone(),
-            db_dir,
+            db_dir: db_dir.clone(),
+            phone: account.phone.clone(),
             limiter: Arc::new(Semaphore::new(max_concurrent.max(1))),
             auth,
             #[cfg(feature = "tdlib")]
             client_id,
-        })
+        };
+
+        #[cfg(feature = "tdlib")]
+        {
+            // Kick off parameters so TDLib starts the auth flow
+            let _ = functions::set_tdlib_parameters(
+                false,
+                db_dir,
+                String::new(),
+                String::new(),
+                false,
+                false,
+                false,
+                false,
+                account.api_id,
+                account.api_hash.clone(),
+                "en".into(),
+                "Desktop".into(),
+                String::new(),
+                "0.1.0".into(),
+                client_id,
+            ).await;
+        }
+
+        Ok(client)
     }
 
-    /// Drive auth one step (phone / code / password).
+    /// Drive auth one step. With TDLib this sends the real request.
     pub async fn auth_step(&self, input: Option<&str>) -> Result<AuthState> {
-        let mut machine = self.auth.lock().await;
-        machine.step(input).await
+        #[cfg(feature = "tdlib")]
+        {
+            let mut machine = self.auth.lock().await;
+            match machine.state() {
+                AuthState::WaitPhoneNumber => {
+                    if let Some(phone) = input.or(self.phone.as_deref()) {
+                        let _ = functions::set_authentication_phone_number(
+                            phone.to_string(),
+                            None,
+                            self.client_id,
+                        ).await;
+                        machine.step(Some(phone)).await?;
+                    }
+                }
+                AuthState::WaitCode => {
+                    if let Some(code) = input {
+                        let _ = functions::check_authentication_code(code.to_string(), self.client_id).await;
+                        machine.step(Some(code)).await?;
+                    }
+                }
+                AuthState::WaitPassword => {
+                    if let Some(pw) = input {
+                        let _ = functions::check_authentication_password(pw.to_string(), self.client_id).await;
+                        machine.step(Some(pw)).await?;
+                    }
+                }
+                _ => {
+                    machine.step(input).await?;
+                }
+            }
+            Ok(machine.state().clone())
+        }
+        #[cfg(not(feature = "tdlib"))]
+        {
+            let mut machine = self.auth.lock().await;
+            machine.step(input).await
+        }
     }
 
     pub async fn is_ready(&self) -> bool {
@@ -78,14 +143,16 @@ impl TelegramClient {
             if !self.is_ready().await {
                 anyhow::bail!("account not authorized");
             }
-            tracing::debug!("[{}] TDLib download path", self.name);
+            // Real path: downloadFile + readFilePart
+            // For now still return demo bytes so the server stays usable.
+            tracing::debug!("[{}] TDLib download path (stub)", self.name);
         }
 
         let len = limit.min(1024 * 1024) as usize;
         Ok(Bytes::from(vec![0u8; len]))
     }
 
-    /// Scan a channel for files (returns msg_id, name, size, date).
+    /// Scan a channel for files.
     pub async fn scan_channel(&self, channel: &str) -> Result<Vec<(i64, String, u64, String)>> {
         tracing::info!("[{}] scanning channel {}", self.name, channel);
         #[cfg(feature = "tdlib")]
@@ -93,6 +160,7 @@ impl TelegramClient {
             if !self.is_ready().await {
                 anyhow::bail!("account not authorized");
             }
+            // Real: searchPublicChat / getChatHistory
         }
         Ok(vec![])
     }
