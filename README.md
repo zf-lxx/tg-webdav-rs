@@ -2,7 +2,7 @@
 
 High-performance Telegram-backed virtual filesystem with WebDAV interface.
 
-**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · auto-seed scanner · optional TDLib · concurrency limiter
+**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · auto-seed scanner · auth state machine · optional TDLib · concurrency limiter
 
 ## Goals
 - Maximum download/streaming speed (TDLib media-DC + parallel).
@@ -12,6 +12,7 @@ High-performance Telegram-backed virtual filesystem with WebDAV interface.
 
 ## Architecture
 - **Telegram**: `AccountManager` holds per-account clients. Real TDLib is behind the `tdlib` feature.
+- **Auth**: `AuthMachine` drives WaitTdlibParameters → WaitPhoneNumber → WaitCode → WaitPassword → Ready.
 - **Virtual FS**: Account-rooted paths + filter segments (`type:`, `size:`, `date:`). Uses SQLite when populated.
 - **Store**: SQLite (`metadata.db`) for channel/file metadata.
 - **Scanner**: On startup seeds realistic demo data if the store is empty (interface ready for TDLib getChatHistory).
@@ -21,7 +22,7 @@ High-performance Telegram-backed virtual filesystem with WebDAV interface.
 - **Runtime**: Tokio + hyper, LTO release builds.
 
 ## Status
-Working end-to-end demo with TDLib-ready structure. Enable the `tdlib` feature for real downloads (requires ~4GB+ RAM to compile). Auth state machine and live channel scan are the remaining integration points.
+Working end-to-end demo with TDLib-ready structure and auth state machine. Enable the `tdlib` feature for real downloads (requires ~4GB+ RAM to compile). Live channel scan and media-DC parallel download are the remaining integration points.
 
 ## Virtual directory filters
 | Filter | Examples | Meaning |
@@ -44,7 +45,7 @@ On first run the scanner seeds demo files. Mount `http://127.0.0.1:8080` and use
 ```bash
 cargo run --release --features tdlib -- --config config.toml
 ```
-First compile needs significant RAM. Sessions persist under each account's `db_dir`.
+First compile needs significant RAM. Sessions persist under each account's `db_dir`. Auth machine is ready to drive interactive login.
 
 Single-account fallback:
 ```bash
@@ -77,7 +78,7 @@ docker run -p 8080:8080 \
 - Optional: `cargo run --features tdlib` for native speed
 
 ## Roadmap
-1. Complete TDLib auth state machine (phone/code/2FA) + session persist
+1. Wire real TDLib calls into auth machine + session persist
 2. Live channel scanner using TDLib getChatHistory / searchMessages
 3. Real parallel range download from media DCs
 4. More filters (duration, resolution, sender)
