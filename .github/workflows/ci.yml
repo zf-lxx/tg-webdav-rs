@@ -9,13 +9,13 @@ on:
   workflow_dispatch:
     inputs:
       build_tdlib:
-        description: "Build with TDLib (may OOM on free runners)"
+        description: "Build with TDLib"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options:
-          - "false"
           - "true"
+          - "false"
 
 jobs:
   build:
@@ -34,7 +34,7 @@ jobs:
           retention-days: 14
 
   musl-static:
-    name: Musl Static Binary
+    name: Musl Static Binary (demo)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,29 +56,40 @@ jobs:
           path: target/x86_64-unknown-linux-musl/release/tg-webdav-rs
           retention-days: 14
 
-  tdlib-build:
-    name: Build with TDLib
-    if: github.event.inputs.build_tdlib == 'true'
+  tdlib-static:
+    name: TDLib Static Binary
+    if: github.event.inputs.build_tdlib != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build with tdlib feature
-        run: cargo build --release --features tdlib
-      - name: Collect libtdjson and deps
+      - name: Build with tdlib-static (no libtdjson.so needed)
+        run: cargo build --release --features tdlib-static
+      - name: Check dependencies
         run: |
-          find target -name 'libtdjson.so*' -exec cp -a {} . \;
-          # also grab libc++ if present in the build tree
-          find /usr -name 'libc++.so*' 2>/dev/null | head -5 || true
-          ls -la libtdjson.so* || true
+          ldd target/release/tg-webdav-rs || true
+          file target/release/tg-webdav-rs
+      - name: Package with runtime libs
+        run: |
+          mkdir -p portable
+          cp target/release/tg-webdav-rs portable/
+          # copy libc++ and libc++abi if the binary needs them
+          for lib in libc++.so.1 libc++abi.so.1; do
+            found=$(find /usr -name "$lib*" 2>/dev/null | head -1)
+            if [ -n "$found" ]; then
+              cp -a "$found" portable/ || true
+              echo "copied $found"
+            fi
+          done
+          ls -la portable/
       - uses: actions/upload-artifact@v4
         with:
-          name: tg-webdav-rs-tdlib-linux-x64
+          name: tg-webdav-rs-tdlib-static-linux-x64
           path: |
             target/release/tg-webdav-rs
-            libtdjson.so*
-          retention-days: 7
+            portable/
+          retention-days: 14
 
   release:
     name: Release Binaries
