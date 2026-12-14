@@ -11,7 +11,7 @@ High-performance Telegram-backed virtual filesystem with WebDAV interface.
 - Multi-account with independent sessions.
 
 ## Architecture
-- **Telegram**: `AccountManager` holds per-account clients. Real TDLib is behind the `tdlib` feature.
+- **Telegram**: `AccountManager` holds per-account clients. Real TDLib is behind feature flags.
 - **Auth**: `AuthMachine` drives WaitTdlibParameters → WaitPhoneNumber → WaitCode → WaitPassword → Ready.
 - **Virtual FS**: Account-rooted paths + filter segments (`type:`, `size:`, `date:`). Uses SQLite when populated.
 - **Store**: SQLite (`metadata.db`) for channel/file metadata.
@@ -22,7 +22,7 @@ High-performance Telegram-backed virtual filesystem with WebDAV interface.
 - **Runtime**: Tokio + hyper, LTO release builds.
 
 ## Status
-Working end-to-end demo with TDLib-ready structure and auth state machine. Enable the `tdlib` feature for real downloads (requires ~4GB+ RAM to compile). Live channel scan and media-DC parallel download are the remaining integration points.
+Working end-to-end demo. Real TDLib auth calls are wired behind feature flags. Live channel scan and media-DC parallel download still need completion.
 
 ## Virtual directory filters
 | Filter | Examples | Meaning |
@@ -42,10 +42,27 @@ cargo run --release -- --config config.toml
 On first run the scanner seeds demo files. Mount `http://127.0.0.1:8080` and use filters.
 
 ### Real TDLib (optional)
+
+**Recommended** — use a pre-installed `libtdjson` (avoids compiling TDLib from source):
+
+```bash
+# Install TDLib system-wide (example for Ubuntu/Debian)
+# Or set LOCAL_TDLIB_PATH to a prebuilt TDLib directory containing lib/ and include/
+
+# Option A: pkg-config
+cargo run --release --features tdlib-pkgconfig -- --config config.toml
+
+# Option B: local path
+export LOCAL_TDLIB_PATH=/path/to/tdlib
+cargo run --release --features tdlib-local -- --config config.toml
+```
+
+**Not recommended on low-memory machines** — download & build TDLib (needs ~4GB+ RAM):
 ```bash
 cargo run --release --features tdlib -- --config config.toml
 ```
-First compile needs significant RAM. Sessions persist under each account's `db_dir`. Auth machine is ready to drive interactive login.
+
+Sessions persist under each account's `db_dir`. Auth machine is ready to drive interactive login.
 
 Single-account fallback:
 ```bash
@@ -75,13 +92,12 @@ docker run -p 8080:8080 \
 ## Requirements
 - Rust 1.80+
 - Telegram API credentials from https://my.telegram.org
-- Optional: `cargo run --features tdlib` for native speed
+- Optional: system `libtdjson` + `--features tdlib-pkgconfig` or `tdlib-local` for native speed
 
 ## Roadmap
-1. Wire real TDLib calls into auth machine + session persist
-2. Live channel scanner using TDLib getChatHistory / searchMessages
-3. Real parallel range download from media DCs
-4. More filters (duration, resolution, sender)
-5. Disk range cache + production hardening
+1. Complete live channel scanner (getChatHistory / searchMessages)
+2. Real parallel range download from media DCs
+3. More filters (duration, resolution, sender)
+4. Disk range cache + production hardening
 
 License: MIT OR Apache-2.0
