@@ -6,6 +6,7 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -16,7 +17,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
-      - run: cargo test --release || true   # placeholder until tests exist
+      - run: cargo test --release || true
+
+  tdlib-build:
+    name: Build with TDLib
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build with tdlib feature
+        run: cargo build --release --features tdlib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tg-webdav-rs-tdlib-linux-x64
+          path: target/release/tg-webdav-rs
+          retention-days: 7
 
   release:
     name: Release Binaries
