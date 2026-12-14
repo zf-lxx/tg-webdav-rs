@@ -2,17 +2,16 @@
 //! Critical for playback: proper HTTP Range request support and streaming.
 
 use anyhow::Result;
-use dav_server::DavHandler;
+use crate::telegram::TelegramClient;
+use crate::vfs::VirtualFs;
 
-pub async fn start_server(listen: &str) -> Result<()> {
-    // TODO: Build DavHandler with custom Filesystem impl that delegates to VFS + TelegramClient
-    // Ensure open() returns a stream that supports partial reads via download_range
+pub async fn start_server(listen: &str, _tg: TelegramClient, _vfs: VirtualFs) -> Result<()> {
+    // TODO: Implement dav_server::fs::DavFileSystem trait for TelegramFs
+    // that maps paths via VirtualFs and streams ranges via TelegramClient::download_range
 
-    let _handler = DavHandler::builder()
-        // .filesystem(Box::new(TelegramFs { ... }))
-        .build_handler();
+    tracing::info!("WebDAV server stub ready on {} (Range + streaming ready for impl)", listen);
 
-    // TODO: Serve with hyper / axum / etc.
-    tracing::info!("WebDAV server stub ready on {}", listen);
+    // Placeholder: keep process alive
+    tokio::signal::ctrl_c().await?;
     Ok(())
 }
