@@ -1,15 +1,18 @@
 use anyhow::Result;
 use clap::Parser;
+use std::sync::Arc;
 use tracing::{info, Level};
 use tracing_subscriber::FmtSubscriber;
 
+mod cache;
 mod config;
+mod store;
 mod telegram;
 mod vfs;
 mod webdav;
 
 #[derive(Parser, Debug)]
-#[command(name = "tg-webdav-rs", about = "High-performance Telegram WebDAV server (multi-account)")]
+#[command(name = "tg-webdav-rs", about = "High-performance Telegram WebDAV server (multi-account + filters)")]
 struct Args {
     /// Listen address for WebDAV
     #[arg(long, default_value = "0.0.0.0:8080", env = "LISTEN")]
@@ -47,31 +50,44 @@ async fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    info!("tg-webdav-rs starting - multi-account + virtual FS + Range streaming");
+    info!("tg-webdav-rs starting - multi-account + filters + store + cache");
 
-    // Load accounts
-    let accounts = if std::path::Path::new(&args.config).exists() {
-        let cfg = config::Config::load(std::path::Path::new(&args.config))?;
+    let cfg = if std::path::Path::new(&args.config).exists() {
+        let c = config::Config::load(std::path::Path::new(&args.config))?;
         info!("Loaded config from {}", args.config);
-        cfg.accounts
-    } else if let (Some(id), Some(hash)) = (args.api_id, args.api_hash) {
+        c
+    } else if let (Some(id), Some(hash)) = (args.api_id, args.api_hash.clone()) {
         info!("Using single account from env/CLI");
-        vec![config::Account {
-            name: "default".to_string(),
-            api_id: id,
-            api_hash: hash,
-            phone: None,
-            db_dir: Some(args.db_dir.clone()),
-        }]
+        config::Config {
+            listen: Some(args.listen.clone()),
+            accounts: vec![config::Account {
+                name: "default".to_string(),
+                api_id: id,
+                api_hash: hash,
+                phone: None,
+                db_dir: Some(args.db_dir.clone()),
+            }],
+            auth: None,
+            metadata_db: None,
+            cache_size: None,
+            max_concurrent: None,
+        }
     } else {
         anyhow::bail!("No config.toml found and no TG_API_ID/TG_API_HASH provided. See config.example.toml");
     };
 
-    let manager = telegram::AccountManager::new(&accounts).await?;
-    let vfs = vfs::VirtualFs::new(manager.names());
+    let manager = telegram::AccountManager::new(&cfg.accounts).await?;
+    let store = if let Some(ref db) = cfg.metadata_db {
+        Some(Arc::new(store::MetadataStore::open(std::path::Path::new(db))?))
+    } else {
+        None
+    };
+    let range_cache = Arc::new(cache::RangeCache::new(cfg.cache_size.unwrap_or(128)));
 
-    let listen = args.listen;
-    webdav::start_server(&listen, manager, vfs).await?;
+    let vfs = vfs::VirtualFs::new(manager.names(), store);
+    let listen = cfg.listen.unwrap_or(args.listen);
+
+    webdav::start_server(&listen, manager, vfs, range_cache, cfg.auth).await?;
 
     Ok(())
 }
