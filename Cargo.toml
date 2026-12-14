@@ -10,7 +10,7 @@ repository = "https://github.com/zf-lxx/tg-webdav-rs"
 [dependencies]
 tokio = { version = "1.40", features = ["full"] }
 dav-server = "0.11"
-tdlib-rs = "1.4"
+# tdlib-rs = { version = "1.4", optional = true }  # Enable for real TDLib (needs ~4GB+ RAM to compile)
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
