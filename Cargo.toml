@@ -26,6 +26,9 @@ http = "1.1"
 http-body-util = "0.1"
 hyper = { version = "1.5", features = ["full"] }
 hyper-util = { version = "0.1", features = ["full"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+base64 = "0.22"
+lru = "0.12"
 
 [profile.release]
 lto = true
