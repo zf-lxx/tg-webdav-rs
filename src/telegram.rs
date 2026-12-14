@@ -7,29 +7,35 @@
 //! - Official client optimizations
 
 use anyhow::Result;
-// use tdlib_rs::client::Client;
+use bytes::Bytes;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct TelegramClient {
-    // client: Client,
+    // In full impl: client_id from tdlib_rs::create_client()
+    // + auth state machine
 }
 
 impl TelegramClient {
     pub async fn new(_api_id: i32, _api_hash: &str, _db_dir: &str) -> Result<Self> {
-        // TODO: Initialize TDLib client with parameters, auth flow, media DC prefs
-        tracing::info!("TDLib client stub initialized (replace with real tdlib-rs client)");
+        // TODO: Real TDLib init:
+        // let client_id = tdlib_rs::create_client();
+        // set parameters, handle auth states (phone, code, password),
+        // enable media DC preferences if available.
+        tracing::info!("TDLib client stub ready (wire real tdlib-rs auth for production)");
         Ok(Self {})
     }
 
-    /// Download a byte range of a file (for WebDAV Range / streaming).
-    /// Uses TDLib's optimized downloadFile / parallel parts.
+    /// Download a byte range. In real impl uses tdlib_rs::functions::download_file
+    /// with offset/limit + priority, or get local path after download.
     pub async fn download_range(
         &self,
-        _file_id: i32,
-        _offset: u64,
-        _limit: u64,
-    ) -> Result<Vec<u8>> {
-        // TODO: Implement with TDLib downloadFile + priority + parallel
-        Ok(vec![])
+        file_id: i32,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Bytes> {
+        tracing::debug!("download_range file_id={} offset={} limit={}", file_id, offset, limit);
+        // Demo: return zeros. Replace with real TDLib parallel download.
+        let len = limit.min(1024 * 1024) as usize; // cap for demo
+        Ok(Bytes::from(vec![0u8; len]))
     }
 }
