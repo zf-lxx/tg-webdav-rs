@@ -81,7 +81,8 @@ async fn main() -> Result<()> {
         anyhow::bail!("No config.toml found and no TG_API_ID/TG_API_HASH provided. See config.example.toml");
     };
 
-    let manager = telegram::AccountManager::new(&cfg.accounts).await?;
+    let max_concurrent = cfg.max_concurrent.unwrap_or(8);
+    let manager = telegram::AccountManager::new(&cfg.accounts, max_concurrent).await?;
     let store = if let Some(ref db) = cfg.metadata_db {
         Some(Arc::new(store::MetadataStore::open(std::path::Path::new(db))?))
     } else {
@@ -89,9 +90,6 @@ async fn main() -> Result<()> {
     };
 
     if let Some(ref s) = store {
-        if args.seed {
-            // clear logic could be added later
-        }
         scanner::scan_and_seed(s, &manager.names()).await?;
     }
 
