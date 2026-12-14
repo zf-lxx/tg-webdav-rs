@@ -71,10 +71,11 @@ pub async fn scan_and_seed(store: &Arc<MetadataStore>, accounts: &[String]) -> R
         },
     ];
 
-    for meta in demo {
-        store.upsert(&meta)?;
+    let count = demo.len();
+    for meta in &demo {
+        store.upsert(meta)?;
     }
 
-    tracing::info!("Seeded {} demo files into metadata store", demo.len());
+    tracing::info!("Seeded {} demo files into metadata store", count);
     Ok(())
 }
