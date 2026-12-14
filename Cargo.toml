@@ -9,9 +9,11 @@ repository = "https://github.com/zf-lxx/tg-webdav-rs"
 
 [features]
 default = []
-# Download and build TDLib from source (needs ~4GB+ RAM, may OOM on small machines)
+# Download and dynamically link TDLib (needs libtdjson.so at runtime)
 tdlib = ["dep:tdlib-rs", "tdlib-rs/download-tdlib"]
-# Use a pre-installed libtdjson (recommended)
+# Download and statically link TDLib (no libtdjson.so needed; still needs libc++)
+tdlib-static = ["dep:tdlib-rs", "tdlib-rs/download-tdlib", "tdlib-rs/static"]
+# Use a pre-installed libtdjson
 tdlib-local = ["dep:tdlib-rs", "tdlib-rs/local-tdlib"]
 tdlib-pkgconfig = ["dep:tdlib-rs", "tdlib-rs/pkg-config"]
 
