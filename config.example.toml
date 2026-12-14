@@ -1,0 +1,18 @@
+# tg-webdav-rs multi-account config example
+# Copy to config.toml and fill in your values.
+
+listen = "0.0.0.0:8080"
+
+[[accounts]]
+name = "main"
+api_id = 12345
+api_hash = "your_api_hash"
+phone = "+8613800000000"
+db_dir = "./tdlib-data/main"
+
+[[accounts]]
+name = "backup"
+api_id = 67890
+api_hash = "another_api_hash"
+phone = "+8613900000000"
+db_dir = "./tdlib-data/backup"
