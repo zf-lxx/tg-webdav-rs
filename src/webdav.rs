@@ -178,7 +178,7 @@ pub async fn start_server(listen: &str, manager: AccountManager, vfs: VirtualFs)
 
     let addr: std::net::SocketAddr = listen.parse()?;
     let listener = TcpListener::bind(addr).await?;
-    info!("WebDAV server listening on {} \u2014 multi-account + virtual dirs + Range ready", listen);
+    info!("WebDAV server listening on {} - multi-account + virtual dirs + Range ready", listen);
 
     loop {
         let (stream, _) = listener.accept().await?;
