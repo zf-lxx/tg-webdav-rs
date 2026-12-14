@@ -1,68 +1,78 @@
 # tg-webdav-rs
 
-High-performance Telegram-backed virtual filesystem with WebDAV interface. **Supports multiple accounts + multi-filters.**
+High-performance Telegram-backed virtual filesystem with WebDAV interface.
+
+**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · optional basic auth · health endpoint
 
 ## Goals
-- **Maximum download/streaming speed**: TDLib (official optimized client) — media-only DCs, parallel chunks, flood-wait handling.
-- Virtual directories generated on-demand by rules + filters (type / size / date).
-- Full WebDAV with correct Range requests for seeking and video playback.
-- Streaming without full download.
-- Multi-account: each account has its own session and download pool.
+- Maximum download/streaming speed (TDLib media-DC + parallel).
+- Virtual directories generated on-demand by rules + filters.
+- Full WebDAV with correct Range requests for seeking and playback.
+- Multi-account with independent sessions.
 
 ## Architecture
-- **Telegram**: Per-account TDLib clients managed by `AccountManager`.
-- **Virtual FS**: Top-level = accounts. Path segments can be filters (`type:video`, `size:>100MB`, `date:2024-12`).
-- **WebDAV**: Full `DavFileSystem` + Range/seek. Downloads routed to the correct account.
+- **Telegram**: `AccountManager` holds per-account clients.
+- **Virtual FS**: Account-rooted paths + filter segments (`type:`, `size:`, `date:`). Falls back to demo data; uses SQLite when populated.
+- **Store**: SQLite (`metadata.db`) for real channel/file metadata.
+- **Cache**: In-memory LRU for hot ranges (config `cache_size`).
+- **WebDAV**: Custom `DavFileSystem` + optional Basic Auth + `/health`.
 - **Runtime**: Tokio + hyper, LTO release builds.
 
 ## Status
-**Working multi-account + multi-filter demo**. Real TDLib auth + channel scanning still TODO.
+Production-oriented skeleton. Demo mode works out of the box. Real TDLib login + channel scanner is the remaining major piece (tdlib-rs optional due to high RAM compile).
 
 ## Virtual directory filters
-You can append filter segments anywhere in the path:
-
 | Filter | Examples | Meaning |
 |--------|----------|---------|
 | `type:` | `type:video`, `type:document`, `type:photo`, `type:audio` | File type |
 | `size:` | `size:>100MB`, `size:<50MB`, `size:10MB-500MB` | Size range |
-| `date:` | `date:2024`, `date:2024-12`, `date:2024-12-14` | Date prefix (publish time) |
+| `date:` | `date:2024`, `date:2024-12`, `date:2024-12-14` | Publish date prefix |
 
-**Examples**:
-- `/main/type:video/size:>100MB/`
-- `/main/channels/demo/date:2024-12/type:video/`
-- `/main/filters/` (shows available filter shortcuts)
+Examples: `/main/type:video/size:>100MB/` · `/main/filters/`
 
-## Quick start (multi-account)
-1. Copy `config.example.toml` → `config.toml` and fill in your accounts.
-2. Run:
+## Quick start
 ```bash
+cp config.example.toml config.toml
+# edit accounts, auth, paths
 cargo run --release -- --config config.toml
 ```
-Then mount `http://127.0.0.1:8080` as WebDAV. Root shows account folders; navigate with filters.
+Mount `http://127.0.0.1:8080`. Health: `curl http://127.0.0.1:8080/health`
 
-### Single-account fallback
+Single-account fallback:
 ```bash
-export TG_API_ID=12345
-export TG_API_HASH=yourhash
+export TG_API_ID=12345 TG_API_HASH=yourhash
 cargo run --release -- --listen 0.0.0.0:8080
 ```
 
+Docker:
+```bash
+docker build -t tg-webdav-rs .
+docker run -p 8080:8080 \
+  -v $(pwd)/config.toml:/config/config.toml \
+  -v ./data:/data \
+  tg-webdav-rs
+```
+
+## Config highlights
+- `[[accounts]]` — multi-account
+- `[auth]` — optional WebDAV basic auth
+- `metadata_db` — SQLite path
+- `cache_size` — LRU range cache entries
+- `max_concurrent` — reserved for download pool
+
 ## CI / Packaging
-- `.github/workflows/ci.yml`
-  - Build & test on push/PR
-  - On tags `v*`: cross-platform release binaries
-  - Docker image pushed to GHCR on main / tags
+`.github/workflows/ci.yml`: build/test on push/PR, release binaries + GHCR Docker on tags.
 
 ## Requirements
 - Rust 1.80+
 - Telegram API credentials from https://my.telegram.org
-- Optional: enable `tdlib-rs` for real high-speed downloads
+- Optional: enable `tdlib-rs` for native speed
 
 ## Roadmap
-1. Wire real TDLib client + interactive/phone auth + session persist (per account)
-2. Channel scanner + metadata store (SQLite) so filters hit real data
-3. More filters (duration, resolution, sender, etc.)
-4. Local range cache + concurrency limiter for max speed
-5. WebDAV auth, health endpoints, production hardening
+1. Real TDLib client + interactive auth + session persist (per account)
+2. Channel scanner that fills the SQLite store
+3. More filters (duration, resolution, sender)
+4. Concurrency limiter + disk range cache
+5. Production hardening (metrics, graceful shutdown)
 
 License: MIT OR Apache-2.0
