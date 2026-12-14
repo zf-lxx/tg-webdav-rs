@@ -43,6 +43,14 @@ struct Args {
     /// Force re-seed metadata
     #[arg(long)]
     seed: bool,
+
+    /// Phone verification code (for first login)
+    #[arg(long)]
+    auth_code: Option<String>,
+
+    /// 2FA password (if enabled)
+    #[arg(long)]
+    auth_password: Option<String>,
 }
 
 #[tokio::main]
@@ -84,6 +92,22 @@ async fn main() -> Result<()> {
 
     let max_concurrent = cfg.max_concurrent.unwrap_or(8);
     let manager = telegram::AccountManager::new(&cfg.accounts, max_concurrent).await?;
+
+    // Drive auth if code/password provided
+    if args.auth_code.is_some() || args.auth_password.is_some() {
+        if let Some(client) = manager.default() {
+            info!("Driving auth for account {}", client.name);
+            let _ = client.auth_step(None).await; // phone
+            if let Some(ref code) = args.auth_code {
+                let _ = client.auth_step(Some(code)).await;
+            }
+            if let Some(ref pw) = args.auth_password {
+                let _ = client.auth_step(Some(pw)).await;
+            }
+            info!("Auth step finished, ready={}", client.is_ready().await);
+        }
+    }
+
     let store = if let Some(ref db) = cfg.metadata_db {
         Some(Arc::new(store::MetadataStore::open(std::path::Path::new(db))?))
     } else {
