@@ -2,7 +2,7 @@
 
 High-performance Telegram-backed virtual filesystem with WebDAV interface.
 
-**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · auto-seed scanner · optional basic auth
+**Features**: multi-account · multi-filters (type/size/date) · Range streaming · SQLite metadata · LRU range cache · auto-seed scanner · optional TDLib · concurrency limiter
 
 ## Goals
 - Maximum download/streaming speed (TDLib media-DC + parallel).
@@ -11,16 +11,17 @@ High-performance Telegram-backed virtual filesystem with WebDAV interface.
 - Multi-account with independent sessions.
 
 ## Architecture
-- **Telegram**: `AccountManager` holds per-account clients.
+- **Telegram**: `AccountManager` holds per-account clients. Real TDLib is behind the `tdlib` feature.
 - **Virtual FS**: Account-rooted paths + filter segments (`type:`, `size:`, `date:`). Uses SQLite when populated.
 - **Store**: SQLite (`metadata.db`) for channel/file metadata.
-- **Scanner**: On startup seeds realistic demo data if the store is empty (ready for real TDLib history fetch).
+- **Scanner**: On startup seeds realistic demo data if the store is empty (interface ready for TDLib getChatHistory).
 - **Cache**: In-memory LRU for hot ranges (config `cache_size`).
+- **Limiter**: Per-account Semaphore controlling concurrent downloads (`max_concurrent`).
 - **WebDAV**: Custom `DavFileSystem` with Range support.
 - **Runtime**: Tokio + hyper, LTO release builds.
 
 ## Status
-Working end-to-end demo. Filters operate on seeded metadata. Real TDLib login + live channel scanning is the next step (tdlib-rs optional due to high RAM compile).
+Working end-to-end demo with TDLib-ready structure. Enable the `tdlib` feature for real downloads (requires ~4GB+ RAM to compile). Auth state machine and live channel scan are the remaining integration points.
 
 ## Virtual directory filters
 | Filter | Examples | Meaning |
@@ -38,6 +39,12 @@ cp config.example.toml config.toml
 cargo run --release -- --config config.toml
 ```
 On first run the scanner seeds demo files. Mount `http://127.0.0.1:8080` and use filters.
+
+### Real TDLib (optional)
+```bash
+cargo run --release --features tdlib -- --config config.toml
+```
+First compile needs significant RAM. Sessions persist under each account's `db_dir`.
 
 Single-account fallback:
 ```bash
@@ -59,7 +66,7 @@ docker run -p 8080:8080 \
 - `[auth]` — optional WebDAV basic auth
 - `metadata_db` — SQLite path (scanner writes here)
 - `cache_size` — LRU range cache entries
-- `max_concurrent` — reserved for download pool
+- `max_concurrent` — max parallel downloads per account
 
 ## CI / Packaging
 `.github/workflows/ci.yml`: build/test on push/PR, release binaries + GHCR Docker on tags.
@@ -67,13 +74,13 @@ docker run -p 8080:8080 \
 ## Requirements
 - Rust 1.80+
 - Telegram API credentials from https://my.telegram.org
-- Optional: enable `tdlib-rs` for native speed
+- Optional: `cargo run --features tdlib` for native speed
 
 ## Roadmap
-1. Real TDLib client + interactive auth + session persist (per account)
+1. Complete TDLib auth state machine (phone/code/2FA) + session persist
 2. Live channel scanner using TDLib getChatHistory / searchMessages
-3. More filters (duration, resolution, sender)
-4. Concurrency limiter + disk range cache
-5. Production hardening (metrics, graceful shutdown)
+3. Real parallel range download from media DCs
+4. More filters (duration, resolution, sender)
+5. Disk range cache + production hardening
 
 License: MIT OR Apache-2.0
