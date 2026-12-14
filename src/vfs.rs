@@ -1,9 +1,11 @@
-// Virtual filesystem with multi-filter support.
+// Virtual filesystem with multi-filter support + optional SQLite metadata.
 // Path segments can be filters: type:video, size:>100MB, date:2024-12, etc.
-// Example: /account/channel/type:video/size:>50MB/date:2024-12/
 
 use anyhow::Result;
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::store::MetadataStore;
 
 #[derive(Clone, Debug)]
 struct Filters {
@@ -60,11 +62,12 @@ fn parse_size(s: &str) -> Option<u64> {
 #[derive(Clone)]
 pub struct VirtualFs {
     accounts: Vec<String>,
+    store: Option<Arc<MetadataStore>>,
 }
 
 impl VirtualFs {
-    pub fn new(accounts: Vec<String>) -> Self {
-        Self { accounts }
+    pub fn new(accounts: Vec<String>, store: Option<Arc<MetadataStore>>) -> Self {
+        Self { accounts, store }
     }
 
     pub async fn list(&self, path: &Path) -> Result<Vec<(String, bool, u64)>> {
@@ -77,7 +80,6 @@ impl VirtualFs {
 
         let parts: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
 
-        // Account root
         if parts.len() == 1 && self.accounts.iter().any(|a| a == parts[0]) {
             return Ok(vec![
                 ("channels".to_string(), true, 0),
@@ -88,7 +90,6 @@ impl VirtualFs {
             ]);
         }
 
-        // Filters help directory
         if parts.len() >= 2 && parts[1] == "filters" {
             return Ok(vec![
                 ("type:video".to_string(), true, 0),
@@ -102,8 +103,26 @@ impl VirtualFs {
             ]);
         }
 
-        // Parse filters from remaining parts and generate demo files
         let filters = Filters::parse(&parts);
+        let account = parts.first().copied().unwrap_or("");
+
+        // Prefer real metadata if available
+        if let Some(store) = &self.store {
+            if let Ok(metas) = store.query(
+                account,
+                None,
+                filters.file_type.as_deref(),
+                filters.min_size,
+                filters.max_size,
+                filters.date_prefix.as_deref(),
+            ) {
+                if !metas.is_empty() {
+                    return Ok(metas.into_iter().map(|m| (m.name, false, m.size)).collect());
+                }
+            }
+        }
+
+        // Demo fallback
         let mut files = vec![
             ("sample-video-2024-12-14.mp4".to_string(), false, 50 * 1024 * 1024),
             ("large-movie-2024-12-13.mkv".to_string(), false, 800 * 1024 * 1024),
@@ -112,7 +131,6 @@ impl VirtualFs {
             ("small-clip-2024-12-15.mp4".to_string(), false, 10 * 1024 * 1024),
         ];
 
-        // Apply filters
         files.retain(|(name, _, size)| {
             if let Some(ref t) = filters.file_type {
                 let ok = match t.as_str() {
@@ -136,7 +154,6 @@ impl VirtualFs {
             true
         });
 
-        // If still at a directory level that should show sub-filters, add them
         if parts.len() <= 3 {
             let mut dirs = vec![
                 ("type:video".to_string(), true, 0),
